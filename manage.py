@@ -16,8 +16,9 @@ DEF_WHERE = ["pkutils.py", "setup.py", "manage.py"]
 
 def _upload():
     """Upload distribution files"""
-    command = "twine upload --repository-url https://upload.pypi.org/legacy/ {0}"
-    check_call(command.format(p.join(BASEDIR, "dist", "*")), shell=True)
+    _uploaddir = p.join(BASEDIR, "dist", "*")
+    url = "https://upload.pypi.org/legacy/"
+    check_call(["twine", "upload", "--repository-url", url, _uploaddir])
 
 
 def _sdist():
