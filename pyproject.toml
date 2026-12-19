@@ -91,6 +91,17 @@ manage = {requires-python = ">=3.11"}
 lint = {requires-python = ">=3.11"}
 dev = {requires-python = ">=3.11"}
 
+[tool.uv.audit]
+# Fixes need Python 3.10+; the affected versions are locked only for Python 3.8 and 3.9.
+# The docutils LaTeX/HTML writer fixes (0.23.1) need Sphinx 9.2, so Python 3.13+; 3.11
+# and 3.12 keep 0.22.4, and manage uses only docutils' RST parser, never the writers.
+ignore = [
+  "PYSEC-2026-1845",
+  "GHSA-3qgw-g8j9-rcg4",
+  "GHSA-c3cf-rq9c-2hg9",
+  "GHSA-v94f-35v7-v735",
+]
+
 [tool.uv.build-backend]
 module-name = "pkutils"
 module-root = ""

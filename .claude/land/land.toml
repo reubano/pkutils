@@ -1,0 +1,94 @@
+# Gates for `/land` (`~/.claude/skills/land/gates.py`); see
+# `~/.claude/skills/land/land.example.toml` for every key.
+
+lock = "pkutils-gate.lock"
+source = "pkutils"
+base_branches = ["master", "origin/master"]
+scope_excludes = ["uv.lock"]
+
+# Relocks to the newest allowed releases and syncs the venv (`gates.py upgrade`,
+# once a day before the gates).
+[upgrade]
+command = "uv run --no-sync python -m manage upgrade --daily"
+
+# The coverage ceiling the `test` gate ratchets down (`--ratchet`).
+[ratchet]
+file = "pyproject.toml"
+key = "uncovered"
+stamp_key = "uncovered-lowered"
+
+# Opts in to the shared /tidy (marker only): /land and /wrapup run it before the
+# gates; its rules and leads are in `.claude/hints.md` `## tidy`.
+[[gate]]
+name = "tidy"
+unread = []
+
+# Formats and autofixes the Python files and formats the YAML and RST files in place.
+# Carries tidy's mark to the tree it leaves.
+[[gate]]
+name = "prettify"
+command = "uv run --no-sync python -m manage prettify --all"
+mutates = true
+carries = "tidy"
+
+# ruff, format check, RST rendering and formatting, YAML formatting, lockfile and
+# dependency hygiene, hook pins, GitHub Actions, and the type checks.
+[[gate]]
+name = "lint"
+command = "uv run --no-sync python -m manage lint --all"
+
+# Known vulnerabilities and malware in the locked dependencies (the ignores live in
+# pyproject.toml's `[tool.uv.audit]`).
+[[gate]]
+name = "audit"
+command = "uv audit --preview-features audit"
+
+# The tests on the dev venv's Python, with the coverage ratchet.
+[[gate]]
+name = "test"
+command = "uv run --no-sync python -m manage test --ratchet --quiet"
+lock = true
+
+# The test suite under tox on every supported Python and PyPy.
+[[gate]]
+name = "tox"
+command = "uv run --no-sync python -m manage test --tox --parallel"
+lock = true
+
+# The tests against the lowest allowed dependency versions.
+[[gate]]
+name = "floors"
+command = "uv run --no-sync tox -e floors"
+optional = true
+lock = true
+
+# Relocks uv.lock after each commit a rehearsed autosquash rewrites
+# (`rehearse_plan.py --relock`), and checks every commit's lock afterwards.
+[relock]
+file = "uv.lock"
+command = "uv lock -q"
+check = "uv lock --check -q"
+
+# Rehearsal checks for rehearse_plan.py, run in each commit's extracted tree with
+# `python` from the active venv.
+[rehearse]
+tests = "python -m pytest -q"
+gate = "test"
+
+[[rehearse.build]]
+label = "undefined names"
+command = "python -m ruff check --isolated --select F821,F822,F823 pkutils manage"
+
+[[rehearse.build]]
+label = "import"
+command = "python -c 'import pkutils'"
+
+# commits before the manage package still hold the old manage.py script
+[[rehearse.build]]
+label = "import manage"
+command = "python -c 'import manage.cli'"
+when = "manage/"
+
+[[rehearse.full]]
+label = "lint"
+command = "python -m manage lint --all"
