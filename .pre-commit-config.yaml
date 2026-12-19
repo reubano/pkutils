@@ -1,0 +1,43 @@
+repos:
+  # Pre-commit installs the locked tools in their own environments, so the hooks
+  # match `manage lint` and CI from any Git client. `manage upgrade` rewrites the
+  # pins from uv.lock and `manage lint --deps` fails when one drifts.
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff (check)
+        entry: ruff check --fix --show-fixes
+        language: python
+        additional_dependencies: [ruff==0.17.8]
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff (format)
+        entry: ruff format
+        language: python
+        additional_dependencies: [ruff==0.17.8]
+        types_or: [python, pyi]
+      - id: actionlint
+        name: actionlint
+        entry: actionlint
+        language: python
+        additional_dependencies: [actionlint-py==1.7.12.25, shellcheck-py==0.12.0.1]
+        files: ^\.github/workflows/
+      - id: zizmor
+        name: zizmor
+        entry: zizmor
+        language: python
+        additional_dependencies: [zizmor==1.33.1]
+        files: ^\.github/
+      - id: yamlfmt
+        name: yamlfmt
+        entry: yamlfmt
+        language: python
+        additional_dependencies: [google-yamlfmt==0.21.0]
+        types: [yaml]
+      - id: docstrfmt
+        name: docstrfmt
+        # the cache can mark a misformatted file as done, so skip it
+        entry: docstrfmt --pyproject-config pyproject.toml --ignore-cache
+        language: python
+        additional_dependencies: [docstrfmt==2.2.1]
+        types: [rst]
