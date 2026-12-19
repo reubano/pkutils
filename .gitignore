@@ -29,8 +29,6 @@ pip-log.txt
 htmlcov/*
 .coverage
 .tox
-nose2.xml
-.noseids
 
 # Complexity
 output/*.html

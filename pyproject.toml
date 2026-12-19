@@ -68,6 +68,19 @@ dev = {requires-python = ">=3.11"}
 module-name = "pkutils"
 module-root = ""
 
+[tool.pytest.ini_options]
+addopts = "--doctest-modules"
+testpaths = ["pkutils"]
+filterwarnings = [
+  "error",
+  # semver 2 deprecates compare (since 2.10); moving off it needs semver 3
+  "ignore:Function 'semver.compare' is deprecated:DeprecationWarning",
+  # old semver releases (the floors env) have invalid escapes in their regexes
+  "ignore:invalid escape sequence:DeprecationWarning",
+  "ignore:invalid escape sequence:SyntaxWarning",
+]
+
+
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14.0"]
 build-backend = "uv_build"
