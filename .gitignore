@@ -46,3 +46,14 @@ output/*/index.html
 
 # Sphinx
 docs/_build
+
+# Virtualenv symlink, caches
+.venv
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+.cache/
+
+# Claude Code: keep only the land config
+.claude/*
+!.claude/land/

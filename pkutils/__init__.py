@@ -10,7 +10,7 @@ Provides methods that simplify python module packaging.
 Examples:
     parse requirements file::
 
-        >>> requirements = parse_requirements('requirements.txt')
+        >>> requirements = parse_requirements('tests/data/requirements.txt')
         >>> len(list(requirements)) > 0
         True
         >>> get_status('0.3.0') == 'Development Status :: 2 - Pre-Alpha'
@@ -344,8 +344,8 @@ def parse_requirements(filename, dep=False, encoding="utf-8"):
         (str): A requirement
 
     Examples:
-        >>> next(parse_requirements('dev-requirements.txt')) == (
-        ...     'pip>20.0')
+        >>> next(parse_requirements('tests/data/dev-requirements.txt')) == (
+        ...     'semver>=2.2.1')
         True
     """
     with open(filename, encoding=encoding) as f:
