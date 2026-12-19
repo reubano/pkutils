@@ -42,14 +42,36 @@ bugtracker = "https://github.com/reubano/pkutils/issues"
 
 [dependency-groups]
 test = [
+  "hypothesis>=6.113.0",
   "pytest>=8.0",
 ]
+
+# what the manage runner imports
+manage = [
+  "click>=8.5.1",
+  "docutils>=0.22",
+  "msgspec>=0.23.0",
+  "packaging>=26.4",
+]
+
+# the tools manage lint runs
 lint = [
-  "ruff>=0.13.0",
+  "actionlint-py>=1.7.12.25",
+  "basedpyright>=1.40.2",
+  "deptry>=0.25.1",
+  "docstrfmt>=2.2.1",
+  "google-yamlfmt>=0.21.0",
+  "ruff>=0.17.7",
+  "shellcheck-py>=0.11.0.1",
+  "zizmor>=1.33.1",
 ]
 dev = [
   { include-group = "test" },
+  { include-group = "manage" },
   { include-group = "lint" },
+  "pre-commit>=4.7.0",
+  "pytest-cov>=7.1.0",
+
   # tox runs from the dev venv and builds its own envs
   "tox>=4.22",
   "tox-uv>=1.13",
@@ -58,10 +80,15 @@ dev = [
 [tool.uv]
 # Skip releases younger than a week.
 exclude-newer = "1 week"
+# docstrfmt pins two stub packages that install the same files, so uninstalling either
+# deletes the other's; basedpyright reads docutils' own source instead.
+exclude-dependencies = ["docutils-stubs", "types-docutils"]
 
 # The dev tools need newer Pythons than the library supports.
 [tool.uv.dependency-groups]
 test = {requires-python = ">=3.8"}
+manage = {requires-python = ">=3.11"}
+lint = {requires-python = ">=3.11"}
 dev = {requires-python = ">=3.11"}
 
 [tool.uv.build-backend]
@@ -149,6 +176,36 @@ filterwarnings = [
   "ignore:invalid escape sequence:SyntaxWarning",
 ]
 
+[tool.coverage.run]
+branch = true
+source = ["pkutils", "manage"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:"]
+
+# project settings read by the manage runner
+[tool.pkutils.coverage]
+# `manage test --ratchet` ceiling: missed statements plus missed branches
+uncovered = 0
+uncovered-lowered = 2026-12-18
+
+[tool.docstrfmt]
+line-length = 88
+
+preserve-adornments = true  # prevents docstrfmt from restyling section titles
+center-section-titles = false
+
+# leave the code examples as written (docstrfmt formats them with black, which
+# would requote them)
+format-python-code-blocks = false
+
+[tool.deptry]
+extend_exclude = ["\\.claude"]
+
+[tool.deptry.per_rule_ignores]
+# imported only by the dev-only runner in manage/
+DEP004 = ["click", "docutils", "msgspec", "packaging"]
+
 [tool.tox]
 requires = ["tox>=4.22", "tox-uv>=1.13"]
 env_list = [
@@ -173,11 +230,12 @@ commands = [[
 base_python = ["pypy3.11"]
 
 [tool.tox.env.lint]
-description = "run the lint and format checks"
-dependency_groups = ["lint"]
+description = "lint, type-check and test the tooling on its oldest Python"
+base_python = ["python3.11"]
+dependency_groups = ["dev"]
 commands = [
-  ["python", "-m", "ruff", "check", "."],
-  ["python", "-m", "ruff", "format", "--check", "."],
+  ["python", "-m", "manage", "lint", "--all"],
+  ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "manage", "tests"],
 ]
 
 [tool.tox.env.floors]
