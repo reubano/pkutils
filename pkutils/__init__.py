@@ -1,35 +1,38 @@
-# -*- coding: utf-8 -*-
-# vim: sw=4:ts=4:expandtab
-
 """
-pkutils
-~~~~~~~
+Python packaging utilities.
 
-Provides methods that simplify python module packaging.
-
-Examples:
-    parse requirements file::
-
-        >>> requirements = parse_requirements('tests/data/requirements.txt')
-        >>> len(list(requirements)) > 0
-        True
-        >>> get_status('0.3.0') == 'Development Status :: 2 - Pre-Alpha'
-        True
-
-
-
-Attributes:
-    LICENSES (dict): available python license classifiers.
+The setup.py helpers of earlier releases (``parse_requirements``, ``read``,
+``get_status``, ...) still work but are deprecated: accessing one raises a
+DeprecationWarning. Declare project metadata statically in pyproject.toml instead.
 """
 
-import re
+from __future__ import annotations
 
-from io import open
-from bisect import bisect
-from os import path as p
-from functools import total_ordering
+from typing import TYPE_CHECKING
 
-import semver
+if TYPE_CHECKING:
+    import re
+    from bisect import bisect
+    from functools import total_ordering
+    from io import open  # noqa: A004, UP029 - pkutils.open was io.open
+    from os import path as p
+
+    import semver
+
+    from ._legacy import (
+        LICENSES,
+        STATUSES,
+        Dictlike,
+        Version,
+        get_dl_url,
+        get_license,
+        get_status,
+        get_url,
+        get_user,
+        parse_module,
+        parse_requirements,
+        read,
+    )
 
 __version__ = "3.0.2"
 
@@ -39,328 +42,89 @@ __email__ = "reubano@gmail.com"
 __license__ = "MIT"
 __copyright__ = "Copyright 2015 Reuben Cummings"
 
-LICENSES = {
-    "GPL": "GNU General Public License (GPL)",
-    "GPLv2": "GNU General Public License v2 (GPLv2)",
-    "GPLv2+": "GNU General Public License v2 or later (GPLv2+)",
-    "GPLv3": "GNU General Public License v3 (GPLv3)",
-    "GPLv3+": "GNU General Public License v3 or later (GPLv3+)",
-    "LGPL": "GNU Library or Lesser General Public License (LGPL)",
-    "LGPLv2": "GNU Lesser General Public License v2 (LGPLv2)",
-    "LGPLv2+": "GNU Lesser General Public License v2 or later (LGPLv2+)",
-    "LGPLv3": "GNU Lesser General Public License v3 (LGPLv3)",
-    "LGPLv3+": "GNU Lesser General Public License v3 or later (LGPLv3+)",
-    "MIT": "MIT License",
-    "BSD": "BSD License",
-    "Apache": "Apache Software License",
-    "ASL": "Apache Software License",
-    "AGPL": "GNU Affero General Public License v3",
-    "AGPLv3": "GNU Affero General Public License v3",
-    "AGPLv3+": "GNU Affero General Public License v3 or later (AGPLv3+)",
-    "MPL": "Mozilla Public License 1.1 (MPL 2.0)",
-    "MPLv1": "Mozilla Public License 1.1 (MPL 1.1)",
-    "MPLv1.1": "Mozilla Public License 1.1 (MPL 1.1)",
-    "MPLv1.0": "Mozilla Public License 1.0 (MPL)",
-    "MPLv2": "Mozilla Public License 2.0 (MPL 2.0)",
-    "MPLv2.0": "Mozilla Public License 2.0 (MPL 2.0)",
-}
-
-STATUSES = [
-    "Development Status :: 2 - Pre-Alpha",
-    "Development Status :: 3 - Alpha",
-    "Development Status :: 4 - Beta",
-    "Development Status :: 5 - Production/Stable",
-    "Development Status :: 6 - Mature",
+# pkutils._legacy provides 3.0.2's star-import names on first access
+__all__ = [
+    "LICENSES",
+    "STATUSES",
+    "Dictlike",
+    "Version",
+    "bisect",
+    "get_dl_url",
+    "get_license",
+    "get_status",
+    "get_url",
+    "get_user",
+    "open",
+    "p",
+    "parse_module",
+    "parse_requirements",
+    "re",
+    "read",
+    "semver",
+    "total_ordering",
 ]
 
-
-class Dictlike(object):
-    """Creates an object whose attributes are accessible in a dict like manner."""
-
-    def __init__(self, data):
-        """Dictlike constructor
-
-        Args:
-            data (dict): The attributes to set
-
-        Examples:
-            >>> data = {'one': 1, 'two': 2}
-            >>> kw = Dictlike(data)
-            >>> kw.one
-            1
-            >>> kw.two
-            2
-            >>> kw.get('one')
-            1
-            >>> kw['two']
-            2
-            >>> kw.three == kw.get('three') == None
-            True
-        """
-        self.data = data
-        self.get = self.data.get
-
-    def __getitem__(self, name):
-        return self.data[name]
-
-    def __getattr__(self, name):
-        return self.get(name)
+# each lazily served name: its module, and for the names pkutils only exposed by
+# accident (its old module imports), how to import it instead
+_SOURCES: dict[str, tuple[str, str | None]] = {
+    **dict.fromkeys(__all__, ("pkutils._legacy", None)),
+    "_get_attrs": ("pkutils._legacy", None),
+    "re": ("pkutils._legacy", "import re"),
+    "p": ("pkutils._legacy", "from os import path"),
+    "semver": ("pkutils._legacy", "import semver"),
+    "open": ("io", "use the open builtin"),
+    "bisect": ("pkutils._legacy", "from bisect import bisect"),
+    "total_ordering": ("pkutils._legacy", "from functools import total_ordering"),
+}
 
 
-@total_ordering
-class Version(object):
-    """A semver version
-
-    Args:
-        version (str): A semver valid version.
-
-    Examples:
-        >>> v1 = Version('0.3.0')
-        >>> v2 = Version('0.10.0')
-        >>> v1, v2
-        (<Version 0.3.0>, <Version 0.10.0>)
-        >>> str(v1), str(v2)
-        ('0.3.0', '0.10.0')
-        >>> str(v2) > str(v1)
-        False
-        >>> v2 > v1
-        True
+def __getattr__(name: str) -> object:
     """
-
-    def __init__(self, value):
-        self.value = value
-
-    def __eq__(self, other):
-        return semver.compare(self.value, other.value) == 0
-
-    def __lt__(self, other):
-        return semver.compare(self.value, other.value) == -1
-
-    def __str__(self):
-        return self.value
-
-    def __hash__(self):
-        return hash(self.value)
-
-    def __repr__(self):
-        return "<Version %s>" % self.value
-
-
-def get_status(version, breaks=None):
-    """Categorizes a version into a development status.
+    Gets a deprecated pkutils 3.0.2 name and warns about the deprecation.
 
     Args:
-        version (str): A semver valid version.
-        breaks (seq[str]): The version cutoffs
+        name: The attribute name.
 
     Returns:
-        str: The version status
+        The ``pkutils._legacy`` helper (or the accidently exposed module/function
+            ``name``).
 
-    Examples:
-        >>> get_status('0.3.0') == 'Development Status :: 2 - Pre-Alpha'
-        True
-        >>> get_status('0.9.0') == 'Development Status :: 3 - Alpha'
-        True
+    Raises:
+        AttributeError: If ``name`` isn't a pkutils 3.0.2 name.
     """
-    def_breaks = ("0.5.0", "0.10.0", "1.0.0", "2.0.0")
-    breakpoints = [Version(b) for b in breaks or def_breaks]
-    return STATUSES[bisect(breakpoints, Version(version))]
+    if name in _SOURCES:
+        # Lazy imports since pkutils must not load the legacy helpers.
+        import warnings  # noqa: PLC0415
+        from importlib import import_module  # noqa: PLC0415
+        from typing import cast  # noqa: PLC0415
+
+        module, instead = _SOURCES[name]
+
+        if instead:
+            msg = (
+                f"pkutils.{name} was never part of pkutils' API and is removed in "
+                f"pkutils 4. {instead} directly."
+            )
+        else:
+            msg = (
+                f"pkutils.{name} is deprecated and will get no new features. Declare "
+                "project metadata statically in pyproject.toml instead."
+            )
+
+        warnings.warn(msg, DeprecationWarning, stacklevel=2)
+        return cast("object", getattr(import_module(module), name))
+
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
 
 
-def get_user(email):
-    """Gets the user name from an email.
-
-    Args:
-        email (str): An email address.
+def __dir__() -> list[str]:
+    """
+    Lists the module attributes, including the lazily served names.
 
     Returns:
-        str: The user name
-
-    Examples:
-        >>> get_user('reubano@gmail.com') == 'reubano'
-        True
+        The sorted attribute names.
     """
-    return email.split("@")[0].split(".")[0]
-
-
-def get_license(license):
-    """Gets the official license name.
-
-    Args:
-        license (str): The common license name.
-
-    Returns:
-        str: The official license name
-
-    Examples:
-        >>> get_license('MIT') == 'License :: OSI Approved :: MIT License'
-        True
-        >>> GPL = 'License :: OSI Approved :: GNU General Public License (GPL)'
-        >>> get_license('GPL') == GPL
-        True
-    """
-    if license == "public":
-        official = "License :: Public Domain"
-    elif license in LICENSES:
-        official = "License :: OSI Approved :: {}".format(LICENSES[license])
-    else:
-        raise KeyError("{} not in {}".format(license, tuple(LICENSES)))
-
-    return official
-
-
-def get_url(project, user, base="https://github.com"):
-    """Gets the repo download url.
-
-    Args:
-        user (str): The username.
-        base (str): The hosting site (default: 'https://github.com').
-
-    Returns:
-        str: The url
-
-    Examples:
-        >>> get_url('pkutils', 'reubano') == (
-        ...     'https://github.com/reubano/pkutils')
-        True
-    """
-    return "%s/%s/%s" % (base, user, project)
-
-
-def get_dl_url(project, user, version, base="https://github.com", ext="tar.gz"):
-    """Gets the package download url.
-
-    Args:
-        version (str): A semver valid version.
-        user (str): The username.
-        base (str): The hosting site (default: 'https://github.com').
-        ext (str): The file extension (default: 'tar.gz').
-
-    Returns:
-        str: The download url
-
-    Examples:
-        >>> get_dl_url('pkutils', 'reubano', '0.3.0') == (
-        ...     'https://github.com/reubano/pkutils/archive/v0.3.0.tar.gz')
-        True
-    """
-    return "%s/%s/%s/archive/v%s.%s" % (base, user, project, version, ext)
-
-
-def read(filename, encoding="utf-8"):
-    """Reads a file.
-
-    Args:
-        filename (str): The file name.
-
-    Returns:
-        File content
-
-    Examples:
-        >>> read('README.rst').split('\\n')[0] == (
-        ...     'pkutils: a Python packaging library')
-        True
-    """
-    with open(filename, encoding=encoding) as f:
-        return f.read()
-
-
-def _get_attrs(f):
-    """Parses text to extract any double underscored variables.
-
-    Args:
-        f (obj): A file like object or iterable of lines of text.
-
-    Yields:
-        [Tuple(str, str)]: A tuple of (variable, value).
-
-    Examples:
-        >>> lines = ["__version__ = '0.12.4'\\n"]
-        >>> next(_get_attrs(lines)) == ('__version__', '0.12.4')
-        True
-    """
-    for line in f:
-        if line.startswith("__"):
-            splits = line.split("=")
-            yield tuple(s.strip().strip("'").strip('"') for s in splits)
-
-
-def parse_module(filename, encoding="utf-8"):
-    """Parses a module file and exposes any double underscored variables as
-    object attributes.
-
-    Args:
-        filename (str): The file name.
-
-    Returns:
-        (obj): An object whose attributes are accessible in a dict like manner.
-
-    Examples:
-        >>> from os import path as p
-        >>> from tempfile import NamedTemporaryFile
-        >>>
-        >>> text = (
-        ...     "__version__ = '0.12.4'\\n"
-        ...     "__author__ = 'Reuben Cummings'\\n"
-        ...     "__email__ = 'reubano@gmail.com'\\n"
-        ...     "__license__ = 'MIT'\\n")
-        >>>
-        >>> with NamedTemporaryFile(suffix='.py') as f:
-        ...     bool(f.write(text.encode('utf-8')) or True)
-        ...     bool(f.seek(0) or True)
-        ...     module = parse_module(f.name)
-        ...     module.__version__ == '0.12.4'
-        ...     module.__title__ == p.splitext(p.basename(f.name))[0]
-        ...     module.__email__ == module['__email__'] == 'reubano@gmail.com'
-        ...     module.missing == module.get('missing') == None
-        True
-        True
-        True
-        True
-        True
-        True
-    """
-    attrs = {}
-
-    if filename == "__init__.py":
-        attrs["__title__"] = p.basename(p.dirname(filename))
-    else:
-        attrs["__title__"] = p.splitext(p.basename(filename))[0]
-
-    with open(filename, encoding=encoding) as f:
-        attrs.update(_get_attrs(f))
-
-    return Dictlike(attrs)
-
-
-def parse_requirements(filename, dep=False, encoding="utf-8"):
-    """Iteratively parses requirements files. Handles `-r` and `-e` options.
-
-    Args:
-        filename (str): The file name.
-        dep (bool): Process dependency links (default: False).
-
-    Yields:
-        (str): A requirement
-
-    Examples:
-        >>> next(parse_requirements('tests/data/dev-requirements.txt')) == (
-        ...     'semver>=2.2.1')
-        True
-    """
-    with open(filename, encoding=encoding) as f:
-        for line in f:
-            candidate = line.strip()
-
-            if candidate.startswith("-r"):
-                parent = p.dirname(filename)
-                new_filename = p.join(parent, candidate[2:].strip())
-
-                for item in parse_requirements(new_filename, dep):
-                    yield item
-            elif not dep and "#egg=" in candidate:
-                yield re.sub(".*#egg=(.*)-(.*)", r"\1==\2", candidate)
-            elif dep and "#egg=" in candidate:
-                yield candidate.replace("-e ", "")
-            elif not dep:
-                yield candidate
+    # the typing imports aren't part of the module's surface
+    typing_names = {"annotations", "TYPE_CHECKING"}
+    return sorted((set(globals()) - typing_names) | set(_SOURCES))
