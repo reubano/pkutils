@@ -68,6 +68,75 @@ dev = {requires-python = ">=3.11"}
 module-name = "pkutils"
 module-root = ""
 
+[tool.ruff]
+target-version = "py37"
+extend-exclude = ["_docs"]
+
+[tool.ruff.per-file-target-version]
+"manage/**" = "py311"
+"tests/manage/**" = "py311"
+"tests/**" = "py38"
+"conftest.py" = "py38"
+
+[tool.ruff.lint]
+select = ["ALL"]
+extend-select = ["D213"]
+ignore = [
+  # made redundant or contradicted by the formatter
+  "W191", "E111", "E114", "E117", "D206", "D300",
+  "Q000", "Q001", "Q002", "Q003", "Q004", "COM812", "COM819",
+
+  # incompatible with D211 no-blank-line-before-class
+  "D203",  # incorrect-blank-line-before-class
+
+  # incompatible with D213 multi-line-summary-second-line
+  "D212",  # multi-line-summary-first-line
+
+  # incompatible with the house documentation standard
+  "D105",  # undocumented-magic-method: plain dunders need no docstring
+  "D107",  # undocumented-public-init: the class docstring covers construction
+  "D401",  # non-imperative-mood: summaries are third-person present
+
+  # the repo-wide LICENSE file covers every file, so no per-file headers
+  "CPY001",  # missing-copyright-notice
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Fixing these would change the public API or accepted inputs.
+"pkutils/_legacy.py" = [
+  "A002",    # `license` is a public keyword argument
+  "FBT001",  # `dep` is a public positional parameter
+  "FBT002",  # ... with a default of False
+  "PTH",     # open() and os.path accept bytes paths and file descriptors; Path doesn't
+]
+"tests/**" = [
+  "S101",    # pytest tests assert
+  "SLF001",  # the tests pin the shim's private names
+]
+
+# an __init__.py here would shadow the top-level `manage` package
+"tests/manage/**" = ["INP001"]
+
+[tool.basedpyright]
+typeCheckingMode = "all"
+pythonPlatform = "All"
+include = ["pkutils", "tests", "manage", "conftest.py"]
+
+# `typing.override` needs Python 3.12, above every floor here.
+reportImplicitOverride = "none"
+executionEnvironments = [
+  # Installed packages are checked at the interpreter's version, not the 3.7 floor.
+  { root = ".venv" },
+  { root = ".tox" },
+  { root = "manage", pythonVersion = "3.11", extraPaths = ["."] },
+  { root = "tests/manage", pythonVersion = "3.11", extraPaths = ["."], reportPrivateUsage = "none" },
+  { root = "tests", pythonVersion = "3.8", extraPaths = ["."], reportPrivateUsage = "none" },
+  { root = ".", pythonVersion = "3.7" },
+]
+
 [tool.pytest.ini_options]
 addopts = "--doctest-modules"
 testpaths = ["pkutils"]
