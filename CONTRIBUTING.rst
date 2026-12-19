@@ -7,7 +7,7 @@ little bit helps, and credit will always be given.
 
 When contributing, please mimic the coding style/conventions used in this repo.
 If you add new classes or functions, please add the appropriate doc blocks with
-examples. Also, make sure the python linter and nose tests pass.
+examples. Also, make sure the linter and tests pass.
 
 Ready to contribute? Here's how.
 
@@ -66,22 +66,11 @@ Ready to contribute? Here's how to set up ``pkutils`` for local development.
     git clone git@github.com:<your_username>/pkutils.git
     cd pkutils
 
-2. Setup a new `virtualenv`_ with ``virtualenvwrapper``
+2. Install `uv`_, then create the development environment
 
 .. code-block:: bash
 
-    mkvirtualenv --no-site-packages pkutils
-    pip install -r dev-requirements.txt
-    python setup.py develop
-
-Or, if you only have ``virtualenv`` installed
-
-.. code-block:: bash
-
-    virtualenv --no-site-packages ~/.venvs/pkutils
-    source ~/.venvs/pkutils/bin/activate
-    pip install -r dev-requirements.txt
-    python setup.py develop
+    uv sync
 
 3. Create a branch for local development
 
@@ -93,8 +82,7 @@ Or, if you only have ``virtualenv`` installed
 
 .. code-block:: bash
 
-    manage lint
-    manage test --tox
+    uv run tox
 
 5. Commit your changes and push your branch to GitHub
 
@@ -118,4 +106,4 @@ Before you submit a pull request, check that it meets these guidelines:
 
 .. _issues: https://github.com/reubano/pkutils/issues
 .. _repo: https://github.com/reubano/pkutils
-.. _virtualenv: http://www.virtualenv.org/en/latest/index.html
+.. _uv: https://docs.astral.sh/uv/

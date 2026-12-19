@@ -1,41 +1,16 @@
 Installation
 ------------
 
-(You are using a `virtualenv`_, right?)
-
-At the command line, install pkutils using either ``pip`` (recommended)
+At the command line, install pkutils using ``pip``
 
 .. code-block:: bash
 
     pip install pkutils
 
-or ``easy_install``
+or add it to a `uv`_ project
 
 .. code-block:: bash
 
-    easy_install pkutils
+    uv add pkutils
 
-Detailed installation instructions
-----------------------------------
-
-If you have `virtualenvwrapper`_ installed, at the command line type:
-
-.. code-block:: bash
-
-    mkvirtualenv pkutils
-    pip install pkutils
-
-Or, if you only have ``virtualenv`` installed:
-
-.. code-block:: bash
-
-	virtualenv ~/.venvs/pkutils
-	source ~/.venvs/pkutils/bin/activate
-	pip install pkutils
-
-Otherwise, you can install globally::
-
-    pip install pkutils
-
-.. _virtualenv: http://www.virtualenv.org/en/latest/index.html
-.. _virtualenvwrapper: https://virtualenvwrapper.readthedocs.org/en/latest/
+.. _uv: https://docs.astral.sh/uv/

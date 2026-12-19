@@ -1,12 +1,12 @@
 pkutils: a Python packaging library
 ===================================
 
-|travis| |versions| |pypi|
+|versions| |pypi|
 
 Index
 -----
 `Introduction`_ | `Requirements`_ | `Motivation`_ | `Usage`_ | `Installation`_ |
-`Project Structure`_ | `Design Principles`_ | `Scripts`_ | `Contributing`_ | `License`_
+`Project Structure`_ | `Design Principles`_ | `Development`_ | `Contributing`_ | `License`_
 
 Introduction
 ------------
@@ -150,17 +150,17 @@ Installation
 
 (You are using a `virtualenv`_, right?)
 
-At the command line, install pkutils using either ``pip`` (*recommended*)
+At the command line, install pkutils using ``pip``
 
 .. code-block:: bash
 
-    pip install -u pkutils
+    pip install -U pkutils
 
-or ``easy_install``
+or add it to a uv project
 
 .. code-block:: bash
 
-    easy_install pkutils
+    uv add pkutils
 
 Please see the `installation doc`_ for more details.
 
@@ -171,26 +171,17 @@ Project Structure
 
     ┌── CHANGES.rst
     ├── CONTRIBUTING.rst
+    ├── INSTALLATION.rst
     ├── LICENSE
-    ├── MANIFEST.in
-    ├── Makefile
-    ├── README.md
-    ├── dev-requirements.txt
-    ├── helpers
-    │   ├── check-stage
-    │   ├── clean
-    │   ├── srcdist
-    │   ├── test
-    │   └── wheel
-    ├── manage.py
-    ├── pkutils.py
-    ├── requirements.txt
-    ├── setup.cfg
-    ├── setup.py
+    ├── README.rst
+    ├── pkutils
+    │   └── __init__.py
+    ├── pyproject.toml
     ├── tests
-    │   ├── __init__.py
-    │   └── standard.rc
-    └── tox.ini
+    │   └── data
+    │       ├── dev-requirements.txt
+    │       └── requirements.txt
+    └── uv.lock
 
 Design Principles
 -----------------
@@ -199,53 +190,42 @@ Design Principles
 - prefer functions over objects
 - keep the API as simple as possible
 
-Scripts
--------
+Development
+-----------
 
-pkutils comes with a built in task manager ``manage.py``
+pkutils uses uv_ for its environment and tox_ to run the checks.
 
-Setup
-~~~~~
-
-.. code-block:: bash
-
-    pip install -r dev-requirements.txt
-
-Examples
-~~~~~~~~
-
-*View available commands*
+*Setup*
 
 .. code-block:: bash
 
-    manage
+    uv sync
 
-*Show help for a given command*
-
-.. code-block:: bash
-
-    manage <command> -h
-
-*Run python linter and nose tests*
+*Run the tests (doctests, via pytest)*
 
 .. code-block:: bash
 
-    manage lint
-    manage test
+    uv run pytest
 
-Or if ``make`` is more your speed...
+*Run the linter and format check*
 
 .. code-block:: bash
 
-    make lint
-    make test
+    uv run ruff check .
+    uv run ruff format --check .
+
+*Run everything on every supported Python, plus the dependency floors*
+
+.. code-block:: bash
+
+    uv run tox
 
 Contributing
 ------------
 
 Please mimic the coding style/conventions used in this repo.
 If you add new classes or functions, please add the appropriate doc blocks with
-examples. Also, make sure the python linter and nose tests pass.
+examples. Also, make sure the linter and tests pass (``uv run tox``).
 
 Please see the `contributing doc`_ for more details.
 
@@ -253,9 +233,6 @@ License
 -------
 
 pkutils is distributed under the `MIT License`_.
-
-.. |travis| image:: https://img.shields.io/travis/reubano/pkutils.svg
-    :target: https://app.travis-ci.com/github/reubano/pkutils
 
 .. |versions| image:: https://img.shields.io/pypi/pyversions/pkutils.svg
     :target: https://pypi.python.org/pypi/pkutils
@@ -266,4 +243,6 @@ pkutils is distributed under the `MIT License`_.
 .. _MIT License: http://opensource.org/licenses/MIT
 .. _virtualenv: http://www.virtualenv.org/en/latest/index.html
 .. _contributing doc: https://github.com/reubano/pkutils/blob/master/CONTRIBUTING.rst
-.. _installation doc: https://github.com/reubano/bump/blob/master/INSTALLATION.rst
+.. _installation doc: https://github.com/reubano/pkutils/blob/master/INSTALLATION.rst
+.. _uv: https://docs.astral.sh/uv/
+.. _tox: https://tox.wiki/
