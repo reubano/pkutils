@@ -3,6 +3,11 @@
 .cookiecutter
 .scripttest/*
 example*.log
+*.ipynb
+*checkpoint.ipynb
+.ipynb_checkpoints/*
+examples/.ipynb_checkpoints/*
+.idea/
 
 # C extensions
 *.so
@@ -21,6 +26,10 @@ develop-eggs
 .installed.cfg
 lib
 lib64
+venv
+*.egg*
+*-0.*/*
+examples/**/uv.lock
 
 # Installer logs
 pip-log.txt
@@ -29,8 +38,15 @@ pip-log.txt
 htmlcov/*
 .coverage
 .tox
-nose2.xml
-.noseids
+.coverage*
+coverage.xml
+cover/*
+nosetests.xml
+*.wpu
+*.rope
+*.ropeproject
+*.noseids
+.scripttest
 
 # Complexity
 output/*.html
@@ -46,3 +62,26 @@ output/*/index.html
 
 # Sphinx
 docs/_build
+build/*
+
+# Virtualenv symlink, caches
+.venv
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+.cache/
+
+# Claude Code: keep only the land config
+.claude/*
+!.claude/land/
+
+# Misc
+*.local.json
+*.pstats
+.serena/memories
+.vscode
+callgraph.svg
+ttyrecord
+memory
+audits
+briefs
