@@ -149,6 +149,46 @@ filterwarnings = [
   "ignore:invalid escape sequence:SyntaxWarning",
 ]
 
+[tool.tox]
+requires = ["tox>=4.22", "tox-uv>=1.13"]
+env_list = [
+  "py38", "py39", "py310", "py311", "py312", "py313", "py314", "py315", "pypy311",
+  "lint", "floors",
+]
+
+# the Python test envs (`manage test --tox`); lint and floors have their own gates and CI jobs
+labels = { test = ["py38", "py39", "py310", "py311", "py312", "py313", "py314", "py315", "pypy311"] }
+
+[tool.tox.env_run_base]
+description = "run the test suite ({env_name})"
+runner = "uv-venv-lock-runner"
+dependency_groups = ["test"]
+set_env = {PYTHONHASHSEED = "94967295"}
+commands = [[
+  "python", "-m", "pytest", "-q",
+  {replace = "posargs", extend = true},
+]]
+
+[tool.tox.env.pypy311]
+base_python = ["pypy3.11"]
+
+[tool.tox.env.lint]
+description = "run the lint and format checks"
+dependency_groups = ["lint"]
+commands = [
+  ["python", "-m", "ruff", "check", "."],
+  ["python", "-m", "ruff", "format", "--check", "."],
+]
+
+[tool.tox.env.floors]
+description = "run the test suite at the dependency floors ({env_name})"
+runner = "uv-venv-runner"
+base_python = ["python3.8"]
+uv_resolution = "lowest-direct"
+commands = [[
+  "python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+  {replace = "posargs", extend = true},
+]]
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14.0"]
