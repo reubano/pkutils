@@ -21,6 +21,13 @@ With pkutils, you can
 - Read text files
 - and much more...
 
+.. note::
+
+    These ``setup.py`` helpers are deprecated: they still work, but accessing one
+    (e.g. ``pkutils.parse_requirements``) raises a ``DeprecationWarning``, and they
+    get no new features. Declare project metadata statically in ``pyproject.toml``
+    instead.
+
 Requirements
 ------------
 
@@ -175,12 +182,14 @@ Project Structure
     ├── LICENSE
     ├── README.rst
     ├── pkutils
-    │   └── __init__.py
+    │   ├── __init__.py
+    │   └── _legacy.py
     ├── pyproject.toml
     ├── tests
-    │   └── data
-    │       ├── dev-requirements.txt
-    │       └── requirements.txt
+    │   ├── data
+    │   │   ├── dev-requirements.txt
+    │   │   └── requirements.txt
+    │   └── test_legacy.py
     └── uv.lock
 
 Design Principles
