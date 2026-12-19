@@ -182,8 +182,9 @@ executionEnvironments = [
 ]
 
 [tool.pytest.ini_options]
-addopts = "--doctest-modules"
-testpaths = ["pkutils"]
+addopts = ["--doctest-modules", "--strict-markers", "--strict-config"]
+testpaths = ["pkutils", "manage", "tests"]
+xfail_strict = true
 filterwarnings = [
   "error",
   # semver 2 deprecates compare (since 2.10); moving off it needs semver 3
