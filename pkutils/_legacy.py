@@ -1,10 +1,4 @@
-# -*- coding: utf-8 -*-
-# vim: sw=4:ts=4:expandtab
-
 """
-pkutils._legacy
-~~~~~~~~~~~~~~~
-
 Provides methods that simplify python module packaging.
 
 Frozen: these helpers exist so that setup.py files written for earlier pkutils
@@ -15,25 +9,31 @@ Examples:
     parse requirements file::
 
         >>> requirements = parse_requirements('tests/data/requirements.txt')
-        >>> len(list(requirements)) > 0
-        True
-        >>> get_status('0.3.0') == 'Development Status :: 2 - Pre-Alpha'
-        True
+        >>> next(requirements)
+        'semver>=2.2.1'
 
 Attributes:
-    LICENSES (dict): available python license classifiers.
+    LICENSES: available python license classifiers.
 """
 
-import re
+from __future__ import annotations
 
-from io import open
+import os
+import re
 from bisect import bisect
-from os import path as p
+from collections.abc import Iterable, Iterator  # noqa: TC003 - get_type_hints needs them
+from copy import deepcopy
 from functools import total_ordering
+from os import path as p
+from typing import Generic, TypeVar, cast, overload
 
 import semver
 
-LICENSES = {
+_T = TypeVar("_T")
+_V = TypeVar("_V")
+
+
+LICENSES: dict[str, str] = {
     "GPL": "GNU General Public License (GPL)",
     "GPLv2": "GNU General Public License v2 (GPLv2)",
     "GPLv2+": "GNU General Public License v2 or later (GPLv2+)",
@@ -59,7 +59,7 @@ LICENSES = {
     "MPLv2.0": "Mozilla Public License 2.0 (MPL 2.0)",
 }
 
-STATUSES = [
+STATUSES: list[str] = [
     "Development Status :: 2 - Pre-Alpha",
     "Development Status :: 3 - Alpha",
     "Development Status :: 4 - Beta",
@@ -68,45 +68,59 @@ STATUSES = [
 ]
 
 
-class Dictlike(object):
-    """Creates an object whose attributes are accessible in a dict like manner."""
+class Dictlike:
+    """
+    Creates an object whose attributes are accessible in a dict like manner.
 
-    def __init__(self, data):
-        """Dictlike constructor
+    Args:
+        data: The attributes to set.
 
-        Args:
-            data (dict): The attributes to set
+    Examples:
+        >>> kw = Dictlike({'one': '1', 'two': '2'})
+        >>> kw.one, kw['two'], kw.get('one')
+        ('1', '2', '1')
+        >>> kw.three
+        >>> kw.get('three')
+    """
 
-        Examples:
-            >>> data = {'one': 1, 'two': 2}
-            >>> kw = Dictlike(data)
-            >>> kw.one
-            1
-            >>> kw.two
-            2
-            >>> kw.get('one')
-            1
-            >>> kw['two']
-            2
-            >>> kw.three == kw.get('three') == None
-            True
-        """
-        self.data = data
-        self.get = self.data.get
+    def __init__(self, data: dict[str, _V]) -> None:
+        self.data: dict[str, _V] = data
 
-    def __getitem__(self, name):
+    def __getitem__(self, name: str) -> _V:
         return self.data[name]
 
     def __getattr__(self, name):
         return self.get(name)
 
+    @overload
+    def get(self, name: str) -> _V | None: ...
+
+    @overload
+    def get(self, name: str, default: _T) -> _V | _T: ...
+
+    def get(self, name: str, default: object = None) -> object:
+        """
+        Gets an attribute's value.
+
+        Args:
+            name: The attribute name.
+
+        Keyword Args:
+            default: The value when ``name`` isn't set.
+
+        Returns:
+            The value.
+        """
+        return self.data.get(name, default)
+
 
 @total_ordering
-class Version(object):
-    """A semver version
+class Version:
+    """
+    A semver version.
 
     Args:
-        version (str): A semver valid version.
+        value: A semver valid version.
 
     Examples:
         >>> v1 = Version('0.3.0')
@@ -115,163 +129,190 @@ class Version(object):
         (<Version 0.3.0>, <Version 0.10.0>)
         >>> str(v1), str(v2)
         ('0.3.0', '0.10.0')
-        >>> str(v2) > str(v1)
-        False
-        >>> v2 > v1
-        True
+        >>> max(str(v1), str(v2))
+        '0.3.0'
+        >>> max(v1, v2)
+        <Version 0.10.0>
     """
 
-    def __init__(self, value):
-        self.value = value
+    def __init__(self, value: str) -> None:
+        self.value: str = value
 
-    def __eq__(self, other):
-        return semver.compare(self.value, other.value) == 0
+    def __eq__(self, other: object) -> bool:
+        return semver.compare(self.value, cast("Version", other).value) == 0
 
-    def __lt__(self, other):
+    def __lt__(self, other: Version) -> bool:
         return semver.compare(self.value, other.value) == -1
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.value
 
     def __hash__(self):
         return hash(self.value)
 
-    def __repr__(self):
-        return "<Version %s>" % self.value
+    def __repr__(self) -> str:
+        return f"<Version {self.value}>"
 
 
-def get_status(version, breaks=None):
-    """Categorizes a version into a development status.
+def get_status(version: str, breaks: Iterable[str] | None = None) -> str:
+    """
+    Categorizes a version into a development status.
 
     Args:
-        version (str): A semver valid version.
-        breaks (seq[str]): The version cutoffs
+        version: A semver valid version.
+
+    Keyword Args:
+        breaks: The version cutoffs.
 
     Returns:
-        str: The version status
+        The version status.
 
     Examples:
-        >>> get_status('0.3.0') == 'Development Status :: 2 - Pre-Alpha'
-        True
-        >>> get_status('0.9.0') == 'Development Status :: 3 - Alpha'
-        True
+        >>> get_status('0.3.0')
+        'Development Status :: 2 - Pre-Alpha'
+        >>> get_status('0.9.0')
+        'Development Status :: 3 - Alpha'
     """
     def_breaks = ("0.5.0", "0.10.0", "1.0.0", "2.0.0")
     breakpoints = [Version(b) for b in breaks or def_breaks]
     return STATUSES[bisect(breakpoints, Version(version))]
 
 
-def get_user(email):
-    """Gets the user name from an email.
-
-    Args:
-        email (str): An email address.
-
-    Returns:
-        str: The user name
-
-    Examples:
-        >>> get_user('reubano@gmail.com') == 'reubano'
-        True
+def get_user(email: str) -> str:
     """
-    return email.split("@")[0].split(".")[0]
-
-
-def get_license(license):
-    """Gets the official license name.
+    Gets the user name from an email.
 
     Args:
-        license (str): The common license name.
+        email: An email address.
 
     Returns:
-        str: The official license name
+        The user name.
 
     Examples:
-        >>> get_license('MIT') == 'License :: OSI Approved :: MIT License'
-        True
-        >>> GPL = 'License :: OSI Approved :: GNU General Public License (GPL)'
-        >>> get_license('GPL') == GPL
-        True
+        >>> get_user('reubano@gmail.com')
+        'reubano'
+    """
+    return email.split("@", maxsplit=1)[0].split(".", maxsplit=1)[0]
+
+
+def get_license(license: str) -> str:
+    """
+    Gets the official license name.
+
+    Args:
+        license: The common license name.
+
+    Returns:
+        The official license name.
+
+    Raises:
+        KeyError: If ``license`` is unknown.
+
+    Examples:
+        >>> get_license('MIT')
+        'License :: OSI Approved :: MIT License'
+        >>> get_license('GPL')
+        'License :: OSI Approved :: GNU General Public License (GPL)'
     """
     if license == "public":
         official = "License :: Public Domain"
     elif license in LICENSES:
-        official = "License :: OSI Approved :: {}".format(LICENSES[license])
+        official = f"License :: OSI Approved :: {LICENSES[license]}"
     else:
-        raise KeyError("{} not in {}".format(license, tuple(LICENSES)))
+        msg = f"{license} not in {tuple(LICENSES)}"
+        raise KeyError(msg)
 
     return official
 
 
-def get_url(project, user, base="https://github.com"):
-    """Gets the repo download url.
-
-    Args:
-        user (str): The username.
-        base (str): The hosting site (default: 'https://github.com').
-
-    Returns:
-        str: The url
-
-    Examples:
-        >>> get_url('pkutils', 'reubano') == (
-        ...     'https://github.com/reubano/pkutils')
-        True
+def get_url(project: str, user: str, base: str = "https://github.com") -> str:
     """
-    return "%s/%s/%s" % (base, user, project)
-
-
-def get_dl_url(project, user, version, base="https://github.com", ext="tar.gz"):
-    """Gets the package download url.
+    Gets the repo url.
 
     Args:
-        version (str): A semver valid version.
-        user (str): The username.
-        base (str): The hosting site (default: 'https://github.com').
-        ext (str): The file extension (default: 'tar.gz').
+        project: The project name.
+        user: The username.
+
+    Keyword Args:
+        base: The hosting site.
 
     Returns:
-        str: The download url
+        The url.
 
     Examples:
-        >>> get_dl_url('pkutils', 'reubano', '0.3.0') == (
-        ...     'https://github.com/reubano/pkutils/archive/v0.3.0.tar.gz')
-        True
+        >>> get_url('pkutils', 'reubano')
+        'https://github.com/reubano/pkutils'
     """
-    return "%s/%s/%s/archive/v%s.%s" % (base, user, project, version, ext)
+    return f"{base}/{user}/{project}"
 
 
-def read(filename, encoding="utf-8"):
-    """Reads a file.
+def get_dl_url(
+    project: str,
+    user: str,
+    version: str,
+    base: str = "https://github.com",
+    ext: str = "tar.gz",
+) -> str:
+    """
+    Gets the package download url.
 
     Args:
-        filename (str): The file name.
+        project: The project name.
+        user: The username.
+        version: A semver valid version.
+
+    Keyword Args:
+        base: The hosting site.
+        ext: The file extension.
 
     Returns:
-        File content
+        The download url.
 
     Examples:
-        >>> read('README.rst').split('\\n')[0] == (
-        ...     'pkutils: a Python packaging library')
-        True
+        >>> get_dl_url('pkutils', 'reubano', '0.3.0')
+        'https://github.com/reubano/pkutils/archive/v0.3.0.tar.gz'
+    """
+    return f"{base}/{user}/{project}/archive/v{version}.{ext}"
+
+
+def read(
+    filename: str | bytes | os.PathLike[str] | os.PathLike[bytes] | int,
+    encoding: str = "utf-8",
+) -> str:
+    r"""
+    Reads a file.
+
+    Args:
+        filename: The file name (or an open file descriptor, which gets closed).
+
+    Keyword Args:
+        encoding: The text encoding.
+
+    Returns:
+        The file content.
+
+    Examples:
+        >>> read('tests/data/requirements.txt').splitlines()[0]
+        'semver>=2.2.1'
     """
     with open(filename, encoding=encoding) as f:
         return f.read()
 
 
-def _get_attrs(f):
-    """Parses text to extract any double underscored variables.
+def _get_attrs(f: Iterable[str]) -> Iterator[tuple[str, ...]]:
+    r"""
+    Parses text to extract any double underscored variables.
 
     Args:
-        f (obj): A file like object or iterable of lines of text.
+        f: A file like object or iterable of lines of text.
 
     Yields:
-        [Tuple(str, str)]: A tuple of (variable, value).
+        The variable and its value(s).
 
     Examples:
-        >>> lines = ["__version__ = '0.12.4'\\n"]
-        >>> next(_get_attrs(lines)) == ('__version__', '0.12.4')
-        True
+        >>> lines = ["__version__ = '0.12.4'\n"]
+        >>> next(_get_attrs(lines))
+        ('__version__', '0.12.4')
     """
     for line in f:
         if line.startswith("__"):
@@ -279,42 +320,40 @@ def _get_attrs(f):
             yield tuple(s.strip().strip("'").strip('"') for s in splits)
 
 
-def parse_module(filename, encoding="utf-8"):
-    """Parses a module file and exposes any double underscored variables as
-    object attributes.
+def parse_module(
+    filename: str | os.PathLike[str], encoding: str = "utf-8"
+) -> Dictlike[str]:
+    r"""
+    Parses a module file and exposes its double underscored variables.
+
+    Sets title to the file name without its extension if ``__title__`` is unset. For a
+    package's ``__init__.py`` that is ``__init__``, so set ``__title__`` there.
 
     Args:
-        filename (str): The file name.
+        filename: The file name.
+
+    Keyword Args:
+        encoding: The text encoding.
 
     Returns:
-        (obj): An object whose attributes are accessible in a dict like manner.
+        An object whose attributes are accessible in a dict like manner.
 
     Examples:
-        >>> from os import path as p
-        >>> from tempfile import NamedTemporaryFile
+        >>> from pathlib import Path
+        >>> from tempfile import TemporaryDirectory
         >>>
-        >>> text = (
-        ...     "__version__ = '0.12.4'\\n"
-        ...     "__author__ = 'Reuben Cummings'\\n"
-        ...     "__email__ = 'reubano@gmail.com'\\n"
-        ...     "__license__ = 'MIT'\\n")
+        >>> text = "__version__ = '0.12.4'\n__email__ = 'reubano@gmail.com'\n"
         >>>
-        >>> with NamedTemporaryFile(suffix='.py') as f:
-        ...     bool(f.write(text.encode('utf-8')) or True)
-        ...     bool(f.seek(0) or True)
-        ...     module = parse_module(f.name)
-        ...     module.__version__ == '0.12.4'
-        ...     module.__title__ == p.splitext(p.basename(f.name))[0]
-        ...     module.__email__ == module['__email__'] == 'reubano@gmail.com'
-        ...     module.missing == module.get('missing') == None
-        True
-        True
-        True
-        True
-        True
-        True
+        >>> with TemporaryDirectory() as tmp:
+        ...     path = Path(tmp, 'about.py')
+        ...     _ = path.write_text(text, encoding='utf-8')
+        ...     module = parse_module(str(path))
+        >>>
+        >>> module.__title__, module.__version__, module['__email__']
+        ('about', '0.12.4', 'reubano@gmail.com')
+        >>> module.missing
     """
-    attrs = {}
+    attrs: dict[str, str] = {}
 
     if filename == "__init__.py":
         attrs["__title__"] = p.basename(p.dirname(filename))
@@ -322,7 +361,7 @@ def parse_module(filename, encoding="utf-8"):
         attrs["__title__"] = p.splitext(p.basename(filename))[0]
 
     with open(filename, encoding=encoding) as f:
-        attrs.update(_get_attrs(f))
+        attrs.update(cast("Iterator[tuple[str, str]]", _get_attrs(f)))
 
     return Dictlike(attrs)
 
@@ -335,12 +374,11 @@ def parse_requirements(filename, dep=False, encoding="utf-8"):
         dep (bool): Process dependency links (default: False).
 
     Yields:
-        (str): A requirement
+        A requirement.
 
     Examples:
-        >>> next(parse_requirements('tests/data/dev-requirements.txt')) == (
-        ...     'semver>=2.2.1')
-        True
+        >>> next(parse_requirements('tests/data/dev-requirements.txt'))
+        'semver>=2.2.1'
     """
     with open(filename, encoding=encoding) as f:
         for line in f:
@@ -349,9 +387,7 @@ def parse_requirements(filename, dep=False, encoding="utf-8"):
             if candidate.startswith("-r"):
                 parent = p.dirname(filename)
                 new_filename = p.join(parent, candidate[2:].strip())
-
-                for item in parse_requirements(new_filename, dep):
-                    yield item
+                yield from parse_requirements(new_filename, dep)
             elif not dep and "#egg=" in candidate:
                 yield re.sub(".*#egg=(.*)-(.*)", r"\1==\2", candidate)
             elif dep and "#egg=" in candidate:
