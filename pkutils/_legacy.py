@@ -32,6 +32,7 @@ import semver
 
 _T = TypeVar("_T")
 _V = TypeVar("_V")
+_D = TypeVar("_D")  # a Dictlike or subclass instance
 
 # PEP 440's canonical version pattern (Appendix B) in parts, read with re.VERBOSE
 _SEPARATOR = r"[-_\.]"
@@ -145,9 +146,9 @@ def _restore_dictlike(obj: object, attrs: dict[str, object]) -> None:
     vars(obj).update(attrs)
 
 
-def _rebuild_dictlike(attrs: dict[str, object] | None = None) -> Dictlike[object]:
-    """Rebuilds a copied or unpickled Dictlike, with ``attrs`` when given."""
-    obj = typing.cast("Dictlike[object]", Dictlike.__new__(Dictlike))  # noqa: TID251
+def _rebuild_dictlike(cls: type[_D], attrs: dict[str, object] | None = None) -> _D:
+    """Rebuilds a copied or unpickled Dictlike of ``cls``, with ``attrs`` if given."""
+    obj = cls.__new__(cls)
     _restore_dictlike(obj, attrs or {})
     return obj
 
@@ -173,8 +174,27 @@ class Dictlike(Generic[_V]):
     def __getitem__(self, name: str) -> _V:
         return self.data[name]
 
-    def __getattr__(self, name):
-        return self.get(name)
+    def __getattr__(self, name: str) -> _V | None:
+        if name == "data":
+            # only reached before data is set (copy and pickle make bare instances)
+            raise AttributeError(name)
+
+        return self.data.get(name)
+
+    def __copy__(self) -> Dictlike[_V]:
+        return _rebuild_dictlike(type(self), vars(self).copy())
+
+    def __deepcopy__(self, memo: dict[int, object]) -> Dictlike[_V]:
+        clone = _rebuild_dictlike(type(self))
+        memo[id(self)] = clone
+        _restore_dictlike(clone, deepcopy(vars(self), memo))
+        return clone
+
+    def __reduce__(self) -> tuple[object, ...]:
+        # pickling (Python 3.8+) leaves parsed keys like __setstate__ to attribute
+        # lookups, and sets the attributes through a state setter, so one can self-refer
+        attrs = vars(self).copy()
+        return (_rebuild_dictlike, (type(self),), attrs, None, None, _restore_dictlike)
 
     @overload
     def get(self, name: str) -> _V | None: ...
