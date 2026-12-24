@@ -67,8 +67,66 @@ STATUSES: list[str] = [
     "Development Status :: 6 - Mature",
 ]
 
+# PEP 440's canonical version pattern (Appendix B) in parts, read with re.VERBOSE
+_SEPARATOR = r"[-_\.]"
+_NUMBER = r"[0-9]+"
+_EPOCH = rf"(?:(?P<epoch>{_NUMBER})!)?"
+_RELEASE = rf"(?P<release>{_NUMBER}(?:\.{_NUMBER})*)"
+_PRE_RELEASE = rf"""
+    (?P<pre>
+        {_SEPARATOR}?
+        (?P<pre_l>(a|b|c|rc|alpha|beta|pre|preview))
+        {_SEPARATOR}?
+        (?P<pre_n>{_NUMBER})?
+    )?
+"""
+_POST_RELEASE = rf"""
+    (?P<post>
+        (?:-(?P<post_n1>{_NUMBER}))
+        |
+        (?:
+            {_SEPARATOR}?
+            (?P<post_l>post|rev|r)
+            {_SEPARATOR}?
+            (?P<post_n2>{_NUMBER})?
+        )
+    )?
+"""
+_DEV_RELEASE = rf"""
+    (?P<dev>
+        {_SEPARATOR}?
+        (?P<dev_l>dev)
+        {_SEPARATOR}?
+        (?P<dev_n>{_NUMBER})?
+    )?
+"""
+_LOCAL = rf"(?:\+(?P<local>[a-z0-9]+(?:{_SEPARATOR}[a-z0-9]+)*))?"
 
-class Dictlike:
+VERSION_PATTERN = re.compile(
+    rf"v?(?:{_EPOCH}{_RELEASE}{_PRE_RELEASE}{_POST_RELEASE}{_DEV_RELEASE}){_LOCAL}",
+    re.VERBOSE | re.IGNORECASE,
+)
+
+# the egg key anywhere in a URL fragment, e.g. #egg=name or #subdirectory=x&egg=name
+EGG_FRAGMENT = re.compile(r"#(?:[^&\s#]*&)*egg=(?P<egg>[^&\s#]*)")
+
+# a PEP 508 direct reference at line start, e.g. name[extras] @ url
+DIRECT_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\s*(?:\[[^\]]*\])?\s*@\s*\S")
+
+
+def _restore_dictlike(obj: object, attrs: dict[str, object]) -> None:
+    """Sets a copied or unpickled Dictlike's attributes."""
+    vars(obj).update(attrs)
+
+
+def _rebuild_dictlike(attrs: dict[str, object] | None = None) -> Dictlike[object]:
+    """Rebuilds a copied or unpickled Dictlike, with ``attrs`` when given."""
+    obj = cast("Dictlike[object]", Dictlike.__new__(Dictlike))
+    _restore_dictlike(obj, attrs or {})
+    return obj
+
+
+class Dictlike(Generic[_V]):
     """
     Creates an object whose attributes are accessible in a dict like manner.
 
@@ -366,12 +424,20 @@ def parse_module(
     return Dictlike(attrs)
 
 
-def parse_requirements(filename, dep=False, encoding="utf-8"):
-    """Iteratively parses requirements files. Handles `-r` and `-e` options.
+def parse_requirements(
+    filename: str | os.PathLike[str],
+    dep: bool = False,
+    encoding: str = "utf-8",
+) -> Iterator[str]:
+    """
+    Iteratively parses requirements files. Handles `-r` and `-e` options.
 
     Args:
-        filename (str): The file name.
-        dep (bool): Process dependency links (default: False).
+        filename: The file name.
+
+    Keyword Args:
+        dep: Process dependency links.
+        encoding: ``filename``'s text encoding. Files are read as UTF-8.
 
     Yields:
         A requirement.
@@ -383,14 +449,25 @@ def parse_requirements(filename, dep=False, encoding="utf-8"):
     with open(filename, encoding=encoding) as f:
         for line in f:
             candidate = line.strip()
+            egg_match = EGG_FRAGMENT.search(candidate)
 
             if candidate.startswith("-r"):
                 parent = p.dirname(filename)
                 new_filename = p.join(parent, candidate[2:].strip())
                 yield from parse_requirements(new_filename, dep)
-            elif not dep and "#egg=" in candidate:
-                yield re.sub(".*#egg=(.*)-(.*)", r"\1==\2", candidate)
-            elif dep and "#egg=" in candidate:
+            elif not dep and egg_match:
+                egg = egg_match.group("egg")
+                name, _, tail = egg.rpartition("-")
+
+                # a trailing segment is the version when it's a PEP 440 one
+                if name and VERSION_PATTERN.fullmatch(tail):
+                    yield f"{name}=={tail}"
+                elif DIRECT_REFERENCE.match(candidate):
+                    # a PEP 508 direct reference keeps its URL and extras
+                    yield candidate
+                else:
+                    yield egg
+            elif dep and egg_match:
                 yield candidate.replace("-e ", "")
             elif not dep:
                 yield candidate
