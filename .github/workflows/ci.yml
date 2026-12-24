@@ -1,0 +1,158 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONHASHSEED: "94967295"
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          # the oldest Python the dev tooling supports
+          python-version: "3.11"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Lint
+        run: uv run --no-sync python -m manage lint --all
+      - name: Audit dependencies
+        # ignored advisories are listed in pyproject.toml under [tool.uv.audit]
+        run: uv audit --preview-features audit
+  test:
+    name: test (${{ matrix.tox-env }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        tox-env: [py38, py39, py310, py311, py312, py313, py314, py315, pypy311]
+        include:
+          # the oldest and newest supported Pythons on macOS
+          - os: macos-latest
+            tox-env: py38
+          - os: macos-latest
+            tox-env: py315
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          # tox runs from the dev venv (Python 3.11+) and builds each env's
+          # interpreter itself
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Test
+        env:
+          TOX_ENV: ${{ matrix.tox-env }}
+        run: uv run --no-sync tox -e "$TOX_ENV"
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Test with the coverage ratchet
+        run: uv run --no-sync python -m manage test --ratchet
+      - name: Check the coverage ceiling is committed
+        # the ratchet lowers the ceiling in pyproject.toml; a lowered one must be
+        # committed so later runs enforce it
+        run: git diff --exit-code pyproject.toml
+  floors:
+    name: test (dependency floors)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Test at the dependency floors
+        run: uv run --no-sync tox -e floors
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Build
+        run: uv run --no-sync python -m manage build
+      - name: Store the distribution packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: dist
+          path: dist/
+  py37:
+    name: test (py37 wheel)
+    # uv no longer provides Python 3.7, so test the built wheel in a 3.7 image
+    needs: build
+    runs-on: ubuntu-latest
+    # Python 3.7 is end of life, so this image no longer changes; pin its digest.
+    container: python:3.7-slim@sha256:b53f496ca43e5af6994f8e316cf03af31050bf7944e0e4a308ad86c001cf028b
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the distribution packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: dist
+          path: dist/
+      - name: Install the wheel
+        # the sdist can't build here: the build backend needs Python 3.8+
+        run: pip install dist/*.whl
+      - name: Import
+        # outside the checkout, so the installed wheel is imported
+        run: cd / && python -W error -c "import pkutils"
+      - name: Run the doctests
+        # the doctests read tests/data from the checkout root
+        # -I keeps the checkout's pkutils/ off sys.path so the wheel is tested
+        run: |-
+          python -I -c "
+          import doctest, sys
+          import pkutils._legacy as m
+          assert 'site-packages' in m.__file__, m.__file__
+          sys.exit(doctest.testmod(m).failed)
+          "

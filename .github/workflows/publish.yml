@@ -1,0 +1,112 @@
+name: Publish to PyPI
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  # run by hand from an existing tag: pick it under "Use workflow from"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: false
+env:
+  PYTHONHASHSEED: "94967295"
+  RELEASE_TAG: ${{ github.ref_name }}
+jobs:
+  build:
+    name: Build distribution
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          python-version: "3.14"
+          # no cache in release jobs, so a poisoned cache can't reach a release
+          enable-cache: false
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Validate release
+        # gates both the PyPI upload and the GitHub release, which use this build
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "Run this from a release tag, not the $GITHUB_REF_TYPE $RELEASE_TAG"
+            exit 1
+          fi
+
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Run this from a release tag, not $RELEASE_TAG"
+            exit 1
+          fi
+
+          project_version="$(
+            uv run --no-sync python -c \
+              'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])'
+          )"
+
+          package_version="$(
+            uv run --no-sync python -c 'import pkutils; print(pkutils.__version__)'
+          )"
+
+          if [ "v$project_version" != "$RELEASE_TAG" ] || [ "$project_version" != "$package_version" ]; then
+            echo "Tag:                     $RELEASE_TAG"
+            echo "pyproject.toml version:  $project_version"
+            echo "pkutils.__version__:     $package_version"
+            exit 1
+          fi
+      - name: Build
+        run: uv run --no-sync python -m manage build
+      - name: Smoke test (wheel)
+        # installs the wheel with its published metadata only (no lockfile), from
+        # outside the checkout so its pkutils/ can't shadow the install
+        run: |
+          tmp="$(mktemp -d)"
+          for dist in "$GITHUB_WORKSPACE"/dist/*.whl; do
+            (cd "$tmp" && uv run --isolated --no-project --with "pkutils @ file://$dist" \
+              python -W error -c "import pkutils")
+          done
+      - name: Smoke test (source distribution)
+        run: |
+          tmp="$(mktemp -d)"
+          for dist in "$GITHUB_WORKSPACE"/dist/*.tar.gz; do
+            (cd "$tmp" && uv run --isolated --no-project --with "pkutils @ file://$dist" \
+              python -W error -c "import pkutils")
+          done
+      - name: Run the source distribution's tests
+        # the sdist ships the tests and the data its doctests read
+        run: |
+          tmp="$(mktemp -d)"
+          for dist in "$GITHUB_WORKSPACE"/dist/*.tar.gz; do
+            tar -xzf "$dist" -C "$tmp"
+            src="$tmp/$(basename "$dist" .tar.gz)"
+            (cd "$src" && uv run --isolated --no-project --with pytest \
+              --with hypothesis --with "pkutils @ file://$dist" python -m pytest -q -p no:cacheprovider)
+          done
+      - name: Store the distribution packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: dist
+          path: dist/
+  pypi-publish:
+    name: Upload release to PyPI
+    needs:
+      - build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pkutils
+    permissions:
+      id-token: write  # mandatory for trusted publishing
+    steps:
+      - name: Download the distribution packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: dist
+          path: dist/
+      - name: Publish distribution to PyPI
+        # attestations are generated and uploaded by default
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
