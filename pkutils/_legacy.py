@@ -193,20 +193,38 @@ class Version:
         <Version 0.10.0>
     """
 
-    def __init__(self, value: str) -> None:
-        self.value: str = value
+    def __init__(self, value: str | bytes) -> None:
+        self.value: str | bytes = value
+
+    @property
+    def _decoded(self) -> str:
+        # computed on each read, so it follows a reassigned value and old pickles
+        return self.value if isinstance(self.value, str) else self.value.decode("utf-8")
 
     def __eq__(self, other: object) -> bool:
-        return semver.compare(self.value, cast("Version", other).value) == 0
+        if isinstance(other, Version):
+            equal = semver.compare(self._decoded, other._decoded) == 0
+        else:
+            equal = NotImplemented
 
-    def __lt__(self, other: Version) -> bool:
-        return semver.compare(self.value, other.value) == -1
+        return equal
+
+    def __lt__(self, other: object) -> bool:
+        if isinstance(other, Version):
+            less = semver.compare(self._decoded, other._decoded) == -1
+        else:
+            less = NotImplemented
+
+        return less
 
     def __str__(self) -> str:
-        return self.value
+        return self._decoded
 
-    def __hash__(self):
-        return hash(self.value)
+    def __hash__(self) -> int:
+        # only hash the release core because equal versions can still differ in their
+        # pre-release (semver compares identifiers loosely) or build metadata
+        core = re.split("[-+]", self._decoded, maxsplit=1)[0]
+        return hash(core)
 
     def __repr__(self) -> str:
         return f"<Version {self.value}>"
