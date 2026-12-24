@@ -147,8 +147,27 @@ class Dictlike(Generic[_V]):
     def __getitem__(self, name: str) -> _V:
         return self.data[name]
 
-    def __getattr__(self, name):
-        return self.get(name)
+    def __getattr__(self, name: str) -> _V | None:
+        if name == "data":
+            # only reached before data is set (copy and pickle make bare instances)
+            raise AttributeError(name)
+
+        return self.data.get(name)
+
+    def __copy__(self) -> Dictlike[_V]:
+        return cast("Dictlike[_V]", _rebuild_dictlike(vars(self).copy()))
+
+    def __deepcopy__(self, memo: dict[int, object]) -> Dictlike[_V]:
+        clone = cast("Dictlike[_V]", _rebuild_dictlike())
+        memo[id(self)] = clone
+        _restore_dictlike(clone, deepcopy(vars(self), memo))
+        return clone
+
+    def __reduce__(self) -> tuple[object, ...]:
+        # pickling (Python 3.8+) leaves parsed keys like __setstate__ to attribute
+        # lookups, and sets the attributes through a state setter, so one can self-refer
+        attrs = vars(self).copy()
+        return (_rebuild_dictlike, (), attrs, None, None, _restore_dictlike)
 
     @overload
     def get(self, name: str) -> _V | None: ...
