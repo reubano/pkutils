@@ -1,0 +1,72 @@
+# Planning facts for modernization.md (planning-TOML dialect): status
+# (designing/started/landed dates, deferred), dependencies and areas. Prose lives
+# in the Markdown. blocked_by is a real dependency; scheduled_after only keeps the
+# plan's numbered order. Seeded 2026-12-21 with every phase open.
+
+# M1.migrate started with the uv_build commit on the uv-migration branch.
+[phases.M1]
+doc = "modernization.md"
+area = "packaging"
+slices = [{ id = "migrate", started = 2026-12-18 }]
+
+# The section lists the files M1 commits.
+[phases.M2]
+doc = "modernization.md"
+area = "template"
+blocked_by = ["M1"]
+slices = [{ id = "add" }]
+
+# Started from .claude/handoff/design.md; the slices and decisions here supersede it.
+[phases.M3]
+doc = "modernization.md"
+area = "v4"
+scheduled_after = ["M2"]
+decisions = [
+  { id = "release-model", settled = 2026-12-18 },
+  { id = "distribution", settled = 2026-12-18 },
+  { id = "home", settled = 2026-12-18 },
+  { id = "front-end", settled = 2026-12-18 },
+]
+slices = [
+  { id = "commands", blocked_by = ["M3.home"] },
+  { id = "checks", blocked_by = ["M3.commands"] },
+  { id = "config", blocked_by = ["M3.commands"] },
+  { id = "extra", blocked_by = ["M3.home"] },
+  { id = "metadata", blocked_by = ["M3.home"] },
+  { id = "migrate", blocked_by = ["M3.commands"] },
+  { id = "codegen", blocked_by = ["M3.commands"] },
+  { id = "upstream", blocked_by = ["M3.commands"] },
+  { id = "planning", blocked_by = ["M3.commands"] },
+  { id = "docs", blocked_by = ["M3.commands"] },
+  { id = "flask", blocked_by = ["M3.config"], deferred = true },
+  { id = "selftest", blocked_by = ["M3.commands", "M3.release-model", "M3.distribution"] },
+  { id = "adopt", blocked_by = ["M3.commands", "M3.config", "M3.extra"] },
+]
+# Property-based tests (Hypothesis). M1 commits [tool.tox], which runs the tests.
+# Blocks only the last milestone (V2), per the convention; no V1 fix's regression
+# test is a property.
+[phases.M4]
+doc = "modernization.md"
+area = "testing"
+scheduled_after = ["M1"]
+slices = [{ id = "add" }, { id = "extend" }]
+
+# 3.1.0 is M1's exit; the template section ships with it.
+[phases.M5]
+doc = "modernization.md"
+area = "v4"
+blocked_by = ["M3", "M3.front-end"]
+slices = [{ id = "add" }]
+
+[milestones.V1]
+doc = "modernization.md"
+blocked_by = ["M1", "M2"]
+
+[milestones.V2]
+doc = "modernization.md"
+# M4: the convention puts the testing phase on the last milestone.
+blocked_by = ["M3", "M4"]
+
+[milestones.V3]
+doc = "modernization.md"
+blocked_by = ["M5"]
