@@ -33,6 +33,77 @@ import semver
 _T = TypeVar("_T")
 _V = TypeVar("_V")
 
+# PEP 440's canonical version pattern (Appendix B) in parts, read with re.VERBOSE
+_SEPARATOR = r"[-_\.]"
+_NUMBER = r"[0-9]+"
+_EPOCH = rf"(?:(?P<epoch>{_NUMBER})!)?"
+_RELEASE = rf"(?P<release>{_NUMBER}(?:\.{_NUMBER})*)"
+
+_PRE_RELEASE = rf"""
+    (?P<pre>
+        {_SEPARATOR}?
+        (?P<pre_l>(a|b|c|rc|alpha|beta|pre|preview))
+        {_SEPARATOR}?
+        (?P<pre_n>{_NUMBER})?
+    )?
+"""
+
+_POST_RELEASE = rf"""
+    (?P<post>
+        (?:-(?P<post_n1>{_NUMBER}))
+        |
+        (?:
+            {_SEPARATOR}?
+            (?P<post_l>post|rev|r)
+            {_SEPARATOR}?
+            (?P<post_n2>{_NUMBER})?
+        )
+    )?
+"""
+
+_DEV_RELEASE = rf"""
+    (?P<dev>
+        {_SEPARATOR}?
+        (?P<dev_l>dev)
+        {_SEPARATOR}?
+        (?P<dev_n>{_NUMBER})?
+    )?
+"""
+
+_LOCAL = rf"(?:\+(?P<local>[a-z0-9]+(?:{_SEPARATOR}[a-z0-9]+)*))?"
+
+_VERSION_PATTERN = re.compile(
+    rf"v?(?:{_EPOCH}{_RELEASE}{_PRE_RELEASE}{_POST_RELEASE}{_DEV_RELEASE}){_LOCAL}",
+    re.VERBOSE | re.IGNORECASE,
+)
+
+_EGG = r"#(?:[^&\s#]*&)*egg=(?P<egg>[^&\s#;]*)"
+_EDITABLE_OPTION = r"(?:-e|--editable)[\s=]\s*"
+_DIRECT_REFERENCE_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]*\s*(?:\[[^\]]*\])?\s*@\s*"
+_EDITABLE_TARGET = r"\S+?"
+_URL_OR_PATH = r"[^\s;#:/]*[:/]\S*?"
+_BARE_NAME = r"[^\s;#]+"
+_EDITABLE = rf"{_EDITABLE_OPTION}(?:{_DIRECT_REFERENCE_NAME})?{_EDITABLE_TARGET}"
+_NON_EDITABLE = rf"(?:{_DIRECT_REFERENCE_NAME})?(?:{_URL_OR_PATH}|{_BARE_NAME})"
+_EGG_FRAGMENT = re.compile(_EGG)
+_REQUIREMENT_EGG = re.compile(rf"(?:{_EDITABLE}|{_NON_EDITABLE}){_EGG}")
+_DIRECT_REFERENCE = re.compile(rf"{_DIRECT_REFERENCE_NAME}\S")
+_QUOTED_STRING = r""""[^"]*"|'[^']*'"""
+_SPACELESS_QUOTED_STRING = r""""[^\s"]*"|'[^\s']*'"""
+_UNCLOSED_QUOTE = r""""(?![^"]*")|'(?![^']*')"""
+_COMMENT_START = r"\s+#"
+_LATER_FRAGMENT_KEYS = r"[^;\s]\S*"
+_SPACELESS_SEMICOLON_TEXT = (
+    rf""";(?:[^\s"']|{_SPACELESS_QUOTED_STRING}|{_UNCLOSED_QUOTE})*"""
+)
+_TEXT_GLUED_TO_EGG = rf"(?:{_LATER_FRAGMENT_KEYS}|{_SPACELESS_SEMICOLON_TEXT})(?=\s)"
+_ENV_MARKER_UNTIL_COMMENT = rf"\s*;(?:{_QUOTED_STRING}|(?!{_COMMENT_START}).)*"
+_EGG_ENV_MARKER = re.compile(
+    rf"(?:{_TEXT_GLUED_TO_EGG})?(?P<marker>{_ENV_MARKER_UNTIL_COMMENT})"
+)
+
+_INCLUDE_PREFIX = "-r"
+_ENCODING = "utf-8"
 
 LICENSES: dict[str, str] = {
     "GPL": "GNU General Public License (GPL)",
@@ -69,7 +140,19 @@ STATUSES: list[str] = [
 ]
 
 
-class Dictlike:
+def _restore_dictlike(obj: object, attrs: dict[str, object]) -> None:
+    """Sets a copied or unpickled Dictlike's attributes."""
+    vars(obj).update(attrs)
+
+
+def _rebuild_dictlike(attrs: dict[str, object] | None = None) -> Dictlike[object]:
+    """Rebuilds a copied or unpickled Dictlike, with ``attrs`` when given."""
+    obj = typing.cast("Dictlike[object]", Dictlike.__new__(Dictlike))  # noqa: TID251
+    _restore_dictlike(obj, attrs or {})
+    return obj
+
+
+class Dictlike(Generic[_V]):
     """
     Creates an object whose attributes are accessible in a dict like manner.
 
@@ -278,7 +361,7 @@ def get_dl_url(
 
 def read(
     filename: str | bytes | os.PathLike[str] | os.PathLike[bytes] | int,
-    encoding: str = "utf-8",
+    encoding: str = _ENCODING,
 ) -> str:
     r"""
     Reads a file.
@@ -322,7 +405,7 @@ def _get_attrs(f: Iterable[str]) -> Iterator[tuple[str, ...]]:
 
 
 def parse_module(
-    filename: str | os.PathLike[str], encoding: str = "utf-8"
+    filename: str | os.PathLike[str], encoding: str = _ENCODING
 ) -> Dictlike[str]:
     r"""
     Parses a module file and exposes its double underscored variables.
@@ -367,12 +450,20 @@ def parse_module(
     return Dictlike(attrs)
 
 
-def parse_requirements(filename, dep=False, encoding="utf-8"):
-    """Iteratively parses requirements files. Handles `-r` and `-e` options.
+def parse_requirements(
+    filename: str | os.PathLike[str],
+    dep: bool = False,
+    encoding: str = _ENCODING,
+) -> Iterator[str]:
+    """
+    Iteratively parses requirements files. Handles `-r` and `-e` options.
 
     Args:
-        filename (str): The file name.
-        dep (bool): Process dependency links (default: False).
+        filename: The file's path.
+
+    Keyword Args:
+        dep: Process dependency links.
+        encoding: ``filename``'s text encoding. Files are read as UTF-8.
 
     Yields:
         A requirement.
@@ -384,14 +475,28 @@ def parse_requirements(filename, dep=False, encoding="utf-8"):
     with open(filename, encoding=encoding) as f:
         for line in f:
             candidate = line.strip()
+            find_egg = _EGG_FRAGMENT.search if dep else _REQUIREMENT_EGG.match
+            egg_match = find_egg(candidate)
 
-            if candidate.startswith("-r"):
+            if candidate.startswith(_INCLUDE_PREFIX):
                 parent = p.dirname(filename)
-                new_filename = p.join(parent, candidate[2:].strip())
+                new_filename = p.join(parent, candidate[len(_INCLUDE_PREFIX) :].strip())
                 yield from parse_requirements(new_filename, dep)
-            elif not dep and "#egg=" in candidate:
-                yield re.sub(".*#egg=(.*)-(.*)", r"\1==\2", candidate)
-            elif dep and "#egg=" in candidate:
+            elif not dep and egg_match:
+                egg = egg_match.group("egg")
+                name, _, tail = egg.rpartition("-")
+                marker_match = _EGG_ENV_MARKER.match(candidate, egg_match.end())
+                marker = marker_match.group("marker") if marker_match else ""
+
+                # a trailing segment is the version when it's a PEP 440 one
+                if name and _VERSION_PATTERN.fullmatch(tail):
+                    yield f"{name}=={tail}{marker}"
+                elif _DIRECT_REFERENCE.match(candidate):
+                    # a PEP 508 direct reference keeps its URL, extras, and marker
+                    yield candidate
+                else:
+                    yield f"{egg}{marker}"
+            elif dep and egg_match:
                 yield candidate.replace("-e ", "")
             elif not dep:
                 yield candidate
