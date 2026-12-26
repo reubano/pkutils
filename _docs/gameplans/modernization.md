@@ -19,7 +19,7 @@ Exit: 3.1.0 on PyPI through `publish.yml`; `.claude/handoff/README.md` marks it 
 ## M2: Template for other repos
 
 **M2.add: Copied-files section.** a short section in CONTRIBUTING.rst listing the files the other repos
-copy (`[tool.tox]` env list with `lint` and `floors`, the three workflows,
+copy (`[tool.tox]` env list with `lint` and `floors`, the two workflows,
 `dependabot.yml`, `land.toml` gates) and what each repo must change in them.
 
 Exit: the section lists every copied file and the per-project edits each needs, so a

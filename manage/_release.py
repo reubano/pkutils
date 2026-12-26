@@ -733,7 +733,7 @@ def gen_tag_steps(
     message = f"{project.name} {tag}"
     yield TagStep(TagAction.RUN, ("git", "tag", "-s", tag, "-m", message))
 
-    # CI publishes to PyPI and creates the GitHub release from its own build
+    # CI builds once, then publishes that build to PyPI and the GitHub release
     yield TagStep(TagAction.RUN, ("git", "push", REMOTE, tag))
     yield TagStep(TagAction.WAIT)
 
