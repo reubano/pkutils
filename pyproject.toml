@@ -227,7 +227,7 @@ center-section-titles = false
 format-python-code-blocks = false
 
 [tool.deptry]
-extend_exclude = ["\\.claude"]
+extend_exclude = ["\\.claude", "_docs"]
 
 [tool.deptry.per_rule_ignores]
 # imported only by the dev-only runner in manage/
