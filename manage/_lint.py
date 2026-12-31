@@ -10,7 +10,7 @@ from pathlib import Path
 from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 from traceback import format_exc
-from typing import NamedTuple, TypeAlias
+from typing import NamedTuple, TypeAlias, TypeVar
 
 import click
 import msgspec
@@ -39,6 +39,7 @@ from ._run import (
     run,
 )
 
+_T = TypeVar("_T")
 _Check: TypeAlias = tuple[str, Callable[[], int | CheckResult]]
 
 _SELECTOR_MAP: dict[str, tuple[str, ...]] = {
@@ -326,7 +327,7 @@ def _run_ruff_with_file(
         return run("ruff", *args, f"@{arguments}", *paths, cwd=root)
 
 
-def _gen_batches(paths: Iterable[Path]) -> Iterator[tuple[Path, ...]]:
+def _gen_batches(paths: Iterable[_T]) -> Iterator[tuple[_T, ...]]:
     """Splits ``paths`` into groups that each fit on a command line."""
     remaining = iter(paths)
 
@@ -469,7 +470,7 @@ def _run_formatter(
 
     # yamlfmt matches exclusions against names as given, so give root-relative names
     names = (p.relative_to(root) if p.is_relative_to(root) else p for p in paths)
-    codes = list(starmap(run_tool, _gen_batches(names)))
+    codes = list(starmap(run_tool, _gen_batches(name.as_posix() for name in names)))
     return max(codes, default=0) or min(codes, default=0)
 
 

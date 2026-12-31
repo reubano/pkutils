@@ -509,3 +509,15 @@ def test_parse_exclude_newer_raises_only_click_errors(value: object) -> None:
     """Gets a cutoff, or raises ``ClickException``, for any setting."""
     with contextlib.suppress(click.ClickException):
         assert isinstance(_parse_exclude_newer(value, NOW), datetime)
+
+
+def test_exclude_newer_reports_local_time_errors() -> None:
+    """Windows can reject dates outside the local clock's range."""
+
+    class OutOfRange(datetime):
+        def astimezone(self, tz: object = None) -> datetime:
+            _ = tz
+            raise OSError(22, "Invalid argument")
+
+    with pytest.raises(click.ClickException, match="exclude-newer"):
+        _ = _parse_exclude_newer(OutOfRange(1, 1, 1), NOW)

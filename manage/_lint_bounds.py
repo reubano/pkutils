@@ -407,7 +407,7 @@ def _parse_exclude_newer(value: object, now: datetime) -> datetime:
     """
     text = value if isinstance(value, str) else ""
 
-    # a malformed setting raises ValueError, and one beyond the datetime range either
+    # Local time conversion can also raise OSError for dates outside the platform range.
     try:
         if not value or value == "false":
             cutoff = now
@@ -423,7 +423,7 @@ def _parse_exclude_newer(value: object, now: datetime) -> datetime:
             cutoff = datetime(value.year, value.month, value.day).astimezone()
         else:
             cutoff = datetime.fromisoformat(text).astimezone()
-    except (OverflowError, ValueError) as error:
+    except (OSError, OverflowError, ValueError) as error:
         msg = f"Can't read [tool.uv] exclude-newer {value!r}"
         raise click.ClickException(msg) from error
 
