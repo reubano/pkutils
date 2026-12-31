@@ -7,7 +7,7 @@ import sys
 from functools import partial
 from itertools import chain
 from os import environ, fsdecode, fspath
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from subprocess import CalledProcessError
 from typing import TYPE_CHECKING
 
@@ -1078,6 +1078,26 @@ def test_ruff_batches_only_the_names_its_file_cannot_hold(
         [*command, [*excludes, "--", *listed], *([name] for name in inline)]
         for inline, listed in expected
     ]
+
+
+def test_formatter_uses_forward_slashes_for_windows_paths(
+    project_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pass names that match yamlfmt exclusions even on Windows."""
+    path = PureWindowsPath("generated/a.yaml")
+
+    def fake_paths(*_args: object, **_kwargs: object) -> list[PureWindowsPath]:
+        return [path]
+
+    monkeypatch.setattr("manage._lint.gen_lint_paths", fake_paths)
+
+    def fake_run(*args: StrPath, cwd: Path | None = None) -> int:
+        assert cwd == project_root
+        assert args[-1] == "generated/a.yaml"
+        return 0
+
+    monkeypatch.setattr("manage._lint.run", fake_run)
+    assert _run_formatter(("yamlfmt",), ["*.yaml"], project_root) == 0
 
 
 @pytest.mark.parametrize(
